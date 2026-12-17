@@ -24,7 +24,7 @@
 // The bot reads only the hello/batch stream: no clock, no randomness, no
 // network, no environment. Two runs on the same bars produce identical orders.
 
-import { BPS, runBars, type BarsState, type OrderInput } from './vendor/makefun-bars.ts';
+import { runBars, type BarsState, type OrderInput } from './vendor/makefun-bars.ts';
 
 const INITIAL_WEIGHT = 0.12; // per symbol at the open (7 symbols -> 84%)
 const FIRST_ROTATION_BAR = 6; // tradable-bar index of the first rotation
@@ -73,7 +73,7 @@ function weightOf(state: BarsState, symbol: string): number {
 }
 
 function buyOrder(state: BarsState, symbol: string, targetWeight: number, cashLeft: bigint): { order: OrderInput; spent: bigint } | null {
-  const { caps, fees } = state.hello;
+  const { fees } = state.hello;
   const want = BigInt(Math.floor(targetWeight * Number(state.equity)));
   const held = state.positions.get(symbol);
   const current = held === undefined ? 0n : state.value(symbol, held.qty);
@@ -82,7 +82,6 @@ function buyOrder(state: BarsState, symbol: string, targetWeight: number, cashLe
   if (notional > room) notional = room;
   if (notional > cashLeft) notional = cashLeft;
   if (notional < BigInt(fees.min_notional_quote_units)) return null;
-  void caps;
   return { order: { side: 'buy', symbol, notional_quote_units: notional, max_slippage_bps: MAX_SLIPPAGE_BPS }, spent: notional };
 }
 
@@ -168,8 +167,9 @@ await runBars({
     const targets = new Map<string, number>();
     if (kept.length > 0) {
       const rankTotal = RANK_WEIGHTS.slice(0, kept.length).reduce((a, b) => a + b, 0);
+      const capWeight = Math.min(MAX_TARGET_WEIGHT, state.hello.caps.max_weight_bps / 10_000);
       kept.forEach((x, i) => {
-        targets.set(x.symbol, Math.min(MAX_TARGET_WEIGHT, (exposure * RANK_WEIGHTS[i]!) / rankTotal));
+        targets.set(x.symbol, Math.min(capWeight, (exposure * RANK_WEIGHTS[i]!) / rankTotal));
       });
     }
 
@@ -198,7 +198,6 @@ await runBars({
         cashLeft -= buy.spent;
       }
     }
-    void BPS;
     return orders.slice(0, state.hello.caps.max_orders_per_bar);
   },
 });
